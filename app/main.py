@@ -1,0 +1,87 @@
+"""FastAPI app: voice policy bot API + static UI."""
+from pathlib import Path
+
+from fastapi import FastAPI, HTTPException, UploadFile, File
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel
+
+from . import agent, config, database, policy
+
+app = FastAPI(title="Policy Voice Bot")
+
+STATIC_DIR = Path(__file__).resolve().parent / "static"
+
+
+@app.on_event("startup")
+def _startup() -> None:
+    database.init_db()
+    docs = policy.load_policies()
+    print(f"[policy-bot] loaded {len(docs)} policy document(s) from {config.POLICY_DIR}")
+    if not config.ANTHROPIC_API_KEY:
+        print("[policy-bot] WARNING: ANTHROPIC_API_KEY is not set — answering will fail.")
+
+
+class AskRequest(BaseModel):
+    question: str
+    session_id: str = "default"
+
+
+@app.post("/api/ask")
+def ask(req: AskRequest):
+    question = req.question.strip()
+    if not question:
+        raise HTTPException(status_code=400, detail="Question is empty.")
+    try:
+        history = database.recent_turns(req.session_id)
+        answer_text = agent.answer(question, history)
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc))
+    except Exception as exc:  # surface upstream/API errors cleanly to the UI
+        raise HTTPException(status_code=502, detail=f"Answering failed: {exc}")
+    record = database.add_query(req.session_id, question, answer_text)
+    return record
+
+
+@app.get("/api/history")
+def history(session_id: str = "default"):
+    return database.get_history(session_id)
+
+
+@app.delete("/api/history")
+def clear(session_id: str = "default"):
+    removed = database.clear_history(session_id)
+    return {"removed": removed}
+
+
+@app.get("/api/policy")
+def policy_list():
+    return {"documents": policy.get_docs()}
+
+
+@app.post("/api/policy/reload")
+def policy_reload():
+    docs = policy.load_policies()
+    return {"documents": docs}
+
+
+@app.post("/api/policy/upload")
+async def policy_upload(file: UploadFile = File(...)):
+    if not policy.is_supported(file.filename):
+        raise HTTPException(
+            status_code=400,
+            detail="Unsupported file type. Use .txt, .md, .pdf, .png, .jpg, .gif or .webp.",
+        )
+    config.POLICY_DIR.mkdir(parents=True, exist_ok=True)
+    dest = config.POLICY_DIR / Path(file.filename).name
+    dest.write_bytes(await file.read())
+    docs = policy.load_policies()
+    return {"uploaded": dest.name, "documents": docs}
+
+
+@app.get("/")
+def index():
+    return FileResponse(STATIC_DIR / "index.html")
+
+
+app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
