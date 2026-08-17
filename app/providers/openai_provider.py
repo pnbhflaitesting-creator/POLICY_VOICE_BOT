@@ -20,7 +20,7 @@ def _get_client():
                 "OPENAI_API_KEY is not set. Add it to .env "
                 "(get one at https://platform.openai.com/api-keys)."
             )
-        _client = OpenAI(api_key=key)
+        _client = OpenAI(api_key=key, timeout=90.0, max_retries=1)
     return _client
 
 

@@ -166,11 +166,14 @@ async function ask(question) {
   if (!question) return;
   askBtn.disabled = true;
   setStatus("Thinking…");
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 120000); // 120s hard stop
   try {
     const res = await fetch("/api/ask", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ question, session_id: sessionId }),
+      signal: ctrl.signal,
     });
     const data = await res.json();
     if (!res.ok) throw new Error(data.detail || "Request failed");
@@ -178,8 +181,12 @@ async function ask(question) {
     speak(data.answer);
     setStatus("");
   } catch (e) {
-    setStatus("⚠️ " + e.message);
+    const msg = e.name === "AbortError"
+      ? "Timed out after 120s — the model did not respond. Check the server logs (the terminal running the app)."
+      : e.message;
+    setStatus("⚠️ " + msg);
   } finally {
+    clearTimeout(timer);
     askBtn.disabled = false;
     qInput.value = "";
     qInput.focus();

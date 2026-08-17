@@ -14,13 +14,16 @@ def _get_client():
     global _client
     if _client is None:
         from google import genai
+        from google.genai import types
         key = config.provider_key("gemini")
         if not key:
             raise RuntimeError(
                 "GEMINI_API_KEY (or GOOGLE_API_KEY) is not set. Add it to .env "
                 "(get one at https://aistudio.google.com/apikey)."
             )
-        _client = genai.Client(api_key=key)
+        # timeout is in milliseconds
+        _client = genai.Client(
+            api_key=key, http_options=types.HttpOptions(timeout=90_000))
     return _client
 
 

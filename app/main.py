@@ -1,4 +1,7 @@
 """FastAPI app: voice policy bot API + static UI."""
+import logging
+import time
+import traceback
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, UploadFile, File
@@ -7,6 +10,12 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from . import agent, config, database, policy
+
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s [%(levelname)s] policy-bot: %(message)s",
+)
+log = logging.getLogger("policy-bot")
 
 app = FastAPI(title="Policy Voice Bot")
 
@@ -17,11 +26,11 @@ STATIC_DIR = Path(__file__).resolve().parent / "static"
 def _startup() -> None:
     database.init_db()
     docs = policy.load_policies()
-    print(f"[policy-bot] provider={config.PROVIDER} model={config.MODEL}")
-    print(f"[policy-bot] loaded {len(docs)} policy document(s) from {config.POLICY_DIR}")
+    log.info("provider=%s model=%s", config.PROVIDER, config.MODEL)
+    log.info("loaded %d policy document(s) from %s", len(docs), config.POLICY_DIR)
     if not config.active_key():
-        print(f"[policy-bot] WARNING: no API key for provider '{config.PROVIDER}' "
-              "— answering will fail.")
+        log.warning("no API key for provider '%s' — answering will fail.",
+                    config.PROVIDER)
 
 
 @app.get("/api/config")
@@ -43,13 +52,20 @@ def ask(req: AskRequest):
     question = req.question.strip()
     if not question:
         raise HTTPException(status_code=400, detail="Question is empty.")
+    log.info("ask start: session=%s provider=%s model=%s q=%r",
+             req.session_id, config.PROVIDER, config.MODEL, question[:120])
+    t0 = time.time()
     try:
         history = database.recent_turns(req.session_id)
         answer_text = agent.answer(question, history)
-    except RuntimeError as exc:
+    except RuntimeError as exc:  # config problem (e.g. missing API key)
+        log.warning("ask config error: %s", exc)
         raise HTTPException(status_code=503, detail=str(exc))
-    except Exception as exc:  # surface upstream/API errors cleanly to the UI
+    except Exception as exc:  # upstream/API/network error — log full traceback
+        log.error("ask failed after %.1fs: %s\n%s",
+                  time.time() - t0, exc, traceback.format_exc())
         raise HTTPException(status_code=502, detail=f"Answering failed: {exc}")
+    log.info("ask ok in %.1fs (%d chars)", time.time() - t0, len(answer_text))
     record = database.add_query(req.session_id, question, answer_text)
     return record
 

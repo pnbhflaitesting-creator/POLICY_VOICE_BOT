@@ -16,7 +16,7 @@ def _get_client():
                 "ANTHROPIC_API_KEY is not set. Add it to .env "
                 "(get one at https://console.anthropic.com/)."
             )
-        _client = anthropic.Anthropic(api_key=key)
+        _client = anthropic.Anthropic(api_key=key, timeout=90.0, max_retries=1)
     return _client
 
 
