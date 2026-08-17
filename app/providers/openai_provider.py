@@ -1,8 +1,4 @@
-"""OpenAI provider adapter — multimodal via Chat Completions.
-
-Text and images go in as content parts; PDFs go in as a `file` content part
-(supported by gpt-4o / gpt-4.1 family). No client-side OCR needed.
-"""
+"""OpenAI provider adapter — answers from retrieved context (multimodal)."""
 from typing import Dict, List
 
 from .. import config
@@ -24,15 +20,13 @@ def _get_client():
     return _client
 
 
-def _content(items: List[Dict], question: str) -> List[Dict]:
-    parts: List[Dict] = []
-    for it in items:
-        if it["kind"] == "text":
-            parts.append({
-                "type": "text",
-                "text": f"--- Policy document: {it['filename']} ---\n{it['text']}",
-            })
-        elif it["kind"] == "image":
+def _content(context: str, images: List[Dict], question: str) -> List[Dict]:
+    parts: List[Dict] = [{
+        "type": "text",
+        "text": "Relevant policy excerpts:\n\n" + (context or "(none found)"),
+    }]
+    for it in images:
+        if it["kind"] == "image":
             parts.append({"type": "text", "text": f"--- Policy image: {it['filename']} ---"})
             parts.append({
                 "type": "image_url",
@@ -46,20 +40,18 @@ def _content(items: List[Dict], question: str) -> List[Dict]:
                     "file_data": f"data:application/pdf;base64,{it['b64']}",
                 },
             })
-    if not parts:
-        parts.append({"type": "text", "text": "(No policy documents have been loaded yet.)"})
     parts.append({"type": "text", "text": f"\nQuestion: {question}"})
     return parts
 
 
-def answer(question: str, items: List[Dict], history: List[Dict],
+def answer(question: str, context: str, images: List[Dict], history: List[Dict],
            system: str, model: str, max_tokens: int) -> str:
     client = _get_client()
     messages: List[Dict] = [{"role": "system", "content": system}]
     for turn in history:
         messages.append({"role": "user", "content": turn["question"]})
         messages.append({"role": "assistant", "content": turn["answer"]})
-    messages.append({"role": "user", "content": _content(items, question)})
+    messages.append({"role": "user", "content": _content(context, images, question)})
 
     resp = client.chat.completions.create(
         model=model, messages=messages, max_tokens=max_tokens,

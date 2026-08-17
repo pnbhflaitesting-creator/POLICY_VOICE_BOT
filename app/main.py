@@ -9,7 +9,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import agent, config, database, policy
+from . import agent, config, database, policy, retriever
 
 logging.basicConfig(
     level=logging.INFO,
@@ -25,12 +25,23 @@ STATIC_DIR = Path(__file__).resolve().parent / "static"
 @app.on_event("startup")
 def _startup() -> None:
     database.init_db()
-    docs = policy.load_policies()
     log.info("provider=%s model=%s", config.PROVIDER, config.MODEL)
-    log.info("loaded %d policy document(s) from %s", len(docs), config.POLICY_DIR)
+    _reindex()
     if not config.active_key():
         log.warning("no API key for provider '%s' — answering will fail.",
                     config.PROVIDER)
+
+
+def _reindex():
+    """Load policy files and (re)build the retrieval index. Logs timing."""
+    docs = policy.load_policies()
+    t0 = time.time()
+    status = retriever.build(policy.get_items())
+    log.info("indexed %d document(s) -> %d chunk(s), %d always-included, "
+             "embeddings=%s in %.1fs",
+             len(docs), status["chunks"], status["always_included"],
+             status["embeddings"], time.time() - t0)
+    return status
 
 
 @app.get("/api/config")
@@ -39,6 +50,7 @@ def config_info():
         "provider": config.PROVIDER,
         "model": config.MODEL,
         "key_configured": bool(config.active_key()),
+        "retrieval": retriever.status(),
     }
 
 
@@ -88,8 +100,8 @@ def policy_list():
 
 @app.post("/api/policy/reload")
 def policy_reload():
-    docs = policy.load_policies()
-    return {"documents": docs}
+    status = _reindex()
+    return {"documents": policy.get_docs(), "retrieval": status}
 
 
 @app.post("/api/policy/upload")
@@ -102,8 +114,8 @@ async def policy_upload(file: UploadFile = File(...)):
     config.POLICY_DIR.mkdir(parents=True, exist_ok=True)
     dest = config.POLICY_DIR / Path(file.filename).name
     dest.write_bytes(await file.read())
-    docs = policy.load_policies()
-    return {"uploaded": dest.name, "documents": docs}
+    status = _reindex()
+    return {"uploaded": dest.name, "documents": policy.get_docs(), "retrieval": status}
 
 
 @app.get("/")

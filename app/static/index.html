@@ -302,7 +302,9 @@ async function loadConfig() {
     const r = await fetch("/api/config");
     const c = await r.json();
     const badge = document.getElementById("providerBadge");
-    badge.textContent = `${c.provider} · ${c.model}` + (c.key_configured ? "" : " · ⚠️ no API key");
+    const r = c.retrieval || {};
+    const rag = r.chunks != null ? ` · ${r.chunks} chunks (${r.embeddings})` : "";
+    badge.textContent = `${c.provider} · ${c.model}${rag}` + (c.key_configured ? "" : " · ⚠️ no API key");
   } catch (_) {}
 }
 

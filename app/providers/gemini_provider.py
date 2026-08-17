@@ -1,7 +1,4 @@
-"""Google Gemini provider adapter — multimodal via the google-genai SDK.
-
-Text, images, and PDFs all go in as inline parts; Gemini reads them natively.
-"""
+"""Google Gemini provider adapter — answers from retrieved context (multimodal)."""
 import base64
 from typing import Dict, List
 
@@ -27,25 +24,19 @@ def _get_client():
     return _client
 
 
-def _final_parts(items: List[Dict], question: str):
+def _final_parts(context: str, images: List[Dict], question: str):
     from google.genai import types
-    parts = []
-    for it in items:
-        if it["kind"] == "text":
-            parts.append(types.Part.from_text(
-                text=f"--- Policy document: {it['filename']} ---\n{it['text']}"))
-        else:  # image or pdf
-            parts.append(types.Part.from_text(
-                text=f"--- Policy {it['kind']}: {it['filename']} ---"))
-            parts.append(types.Part.from_bytes(
-                data=base64.b64decode(it["b64"]), mime_type=it["media_type"]))
-    if not parts:
-        parts.append(types.Part.from_text(text="(No policy documents have been loaded yet.)"))
+    parts = [types.Part.from_text(
+        text="Relevant policy excerpts:\n\n" + (context or "(none found)"))]
+    for it in images:
+        parts.append(types.Part.from_text(text=f"--- Policy {it['kind']}: {it['filename']} ---"))
+        parts.append(types.Part.from_bytes(
+            data=base64.b64decode(it["b64"]), mime_type=it["media_type"]))
     parts.append(types.Part.from_text(text=f"\nQuestion: {question}"))
     return parts
 
 
-def answer(question: str, items: List[Dict], history: List[Dict],
+def answer(question: str, context: str, images: List[Dict], history: List[Dict],
            system: str, model: str, max_tokens: int) -> str:
     client = _get_client()
     from google.genai import types
@@ -56,7 +47,8 @@ def answer(question: str, items: List[Dict], history: List[Dict],
             role="user", parts=[types.Part.from_text(text=turn["question"])]))
         contents.append(types.Content(
             role="model", parts=[types.Part.from_text(text=turn["answer"])]))
-    contents.append(types.Content(role="user", parts=_final_parts(items, question)))
+    contents.append(types.Content(
+        role="user", parts=_final_parts(context, images, question)))
 
     resp = client.models.generate_content(
         model=model,

@@ -23,16 +23,29 @@ text and figures directly.
 
 ## Architecture
 
+Documents are **indexed once** (chunked + embedded). Each question retrieves only
+the most relevant chunks, so the LLM gets a small, fast payload instead of the
+whole policy every time.
+
 ```
 Browser (Web Speech API: STT + TTS, mic UI)
         │  POST /api/ask  { question, session_id }
         ▼
-FastAPI  ──►  agent.py  ──►  Claude (multimodal)   ← reads policy text + images + PDFs
-   │                                 ▲
-   │                                 │ content blocks
-   ├──►  policy.py  (loads policies/ folder → cached blocks)
-   └──►  database.py (SQLite: query_history)
+FastAPI ─► agent.py ─► retriever (top-K chunks) ─► LLM (Claude/OpenAI/Gemini)
+   │                        ▲                              ▲
+   │                        │ vectors                      │ small context + images
+   │        ┌───────────────┴───────────────┐
+   │        │ startup / upload:              │
+   │        │ policy.py → chunking.py →      │
+   │        │ embeddings.py → retriever index│
+   │        └────────────────────────────────┘
+   └──► database.py (SQLite: query_history)
 ```
+
+**Why RAG:** sending a full PDF (as base64) on every question is slow and can
+time out. Instead the bot extracts + chunks the text once, and per question sends
+only the top-K matching chunks. Charts/photos (and scanned PDFs with no text) are
+included directly so multimodal answers still work.
 
 - **Backend:** Python + FastAPI (`app/`)
 - **Model:** pluggable — Claude / OpenAI / Gemini via a thin adapter (`app/providers/`)

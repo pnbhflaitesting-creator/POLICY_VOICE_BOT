@@ -45,6 +45,17 @@ DB_PATH = BASE_DIR / os.getenv("POLICY_DB", "policy_bot.db")
 
 MAX_TOKENS = int(os.getenv("POLICY_MAX_TOKENS", "2048"))
 
+# --- Retrieval (RAG) settings ---
+# Which embedder to use for matching questions to policy chunks:
+#   tfidf  -> pure-Python, no extra API calls (default; fast + reliable)
+#   openai -> semantic embeddings via OPENAI_API_KEY
+#   gemini -> semantic embeddings via GEMINI_API_KEY
+#   auto   -> openai/gemini if a key exists, else tfidf
+EMBEDDINGS = os.getenv("POLICY_BOT_EMBEDDINGS", "tfidf").lower()
+TOP_K = int(os.getenv("POLICY_BOT_TOP_K", "6"))
+CHUNK_SIZE = int(os.getenv("POLICY_BOT_CHUNK_SIZE", "1200"))
+CHUNK_OVERLAP = int(os.getenv("POLICY_BOT_CHUNK_OVERLAP", "200"))
+
 SYSTEM_PROMPT = (
     "You are a helpful policy assistant. You answer questions strictly based on "
     "the policy documents provided to you. The policy may include text, tables, "
