@@ -1,7 +1,14 @@
-"""Load policy files and turn them into Claude content blocks.
+"""Load policy files into provider-neutral items.
 
-A policy can be text, markdown, PDF, or images (photos, charts, graphs).
-Claude reads all of these natively, so there is no separate OCR/parse step.
+A policy can be text, markdown, PDF, or images (photos, charts, graphs). All
+supported LLM providers (Claude, OpenAI, Gemini) read these natively, so there
+is no separate OCR/parse step — each provider adapter formats these items into
+its own message shape.
+
+Item shape:
+  text : {"filename", "kind": "text", "text": "..."}
+  image: {"filename", "kind": "image", "b64": "...", "media_type": "image/png"}
+  pdf  : {"filename", "kind": "pdf",   "b64": "...", "media_type": "application/pdf"}
 """
 import base64
 import threading
@@ -21,44 +28,32 @@ IMAGE_EXTS = {
 PDF_EXTS = {".pdf"}
 
 _lock = threading.Lock()
-# Cached content blocks + a description of what is loaded.
-_blocks: List[Dict] = []
-_docs: List[Dict] = []
+_items: List[Dict] = []
 
 
-def _file_to_block(path: Path):
+def _file_to_item(path: Path):
     ext = path.suffix.lower()
     if ext in TEXT_EXTS:
-        text = path.read_text(encoding="utf-8", errors="replace")
-        block = {
-            "type": "text",
-            "text": f"--- Policy document: {path.name} ---\n{text}",
+        return {
+            "filename": path.name,
+            "kind": "text",
+            "text": path.read_text(encoding="utf-8", errors="replace"),
         }
-        return block, {"filename": path.name, "kind": "text"}
     if ext in IMAGE_EXTS:
-        data = base64.standard_b64encode(path.read_bytes()).decode("utf-8")
-        block = {
-            "type": "image",
-            "source": {
-                "type": "base64",
-                "media_type": IMAGE_EXTS[ext],
-                "data": data,
-            },
+        return {
+            "filename": path.name,
+            "kind": "image",
+            "b64": base64.standard_b64encode(path.read_bytes()).decode("utf-8"),
+            "media_type": IMAGE_EXTS[ext],
         }
-        return block, {"filename": path.name, "kind": "image"}
     if ext in PDF_EXTS:
-        data = base64.standard_b64encode(path.read_bytes()).decode("utf-8")
-        block = {
-            "type": "document",
-            "source": {
-                "type": "base64",
-                "media_type": "application/pdf",
-                "data": data,
-            },
-            "title": path.name,
+        return {
+            "filename": path.name,
+            "kind": "pdf",
+            "b64": base64.standard_b64encode(path.read_bytes()).decode("utf-8"),
+            "media_type": "application/pdf",
         }
-        return block, {"filename": path.name, "kind": "pdf"}
-    return None, None
+    return None
 
 
 def is_supported(filename: str) -> bool:
@@ -67,36 +62,27 @@ def is_supported(filename: str) -> bool:
 
 
 def load_policies() -> List[Dict]:
-    """(Re)scan the policy directory and rebuild the cached content blocks."""
+    """(Re)scan the policy directory and rebuild the cached items."""
     config.POLICY_DIR.mkdir(parents=True, exist_ok=True)
-    blocks: List[Dict] = []
-    docs: List[Dict] = []
+    items: List[Dict] = []
     for path in sorted(config.POLICY_DIR.iterdir()):
         if not path.is_file():
             continue
-        block, meta = _file_to_block(path)
-        if block is not None:
-            # Label images/PDFs with a leading text block so Claude knows the source.
-            if meta["kind"] in ("image", "pdf"):
-                blocks.append({
-                    "type": "text",
-                    "text": f"--- Policy document ({meta['kind']}): {path.name} ---",
-                })
-            blocks.append(block)
-            docs.append(meta)
+        item = _file_to_item(path)
+        if item is not None:
+            items.append(item)
     with _lock:
-        _blocks.clear()
-        _blocks.extend(blocks)
-        _docs.clear()
-        _docs.extend(docs)
-    return docs
+        _items.clear()
+        _items.extend(items)
+    return get_docs()
 
 
-def get_blocks() -> List[Dict]:
+def get_items() -> List[Dict]:
     with _lock:
-        return list(_blocks)
+        return list(_items)
 
 
 def get_docs() -> List[Dict]:
+    """Lightweight list for the UI (no file bytes)."""
     with _lock:
-        return list(_docs)
+        return [{"filename": i["filename"], "kind": i["kind"]} for i in _items]

@@ -1,5 +1,10 @@
-anthropic>=0.69.0
 fastapi>=0.115.0
 uvicorn[standard]>=0.30.0
 python-multipart>=0.0.9
 python-dotenv>=1.0.1
+
+# LLM providers — you only need the SDK for the provider you use, but all three
+# are installed here so you can switch with POLICY_BOT_PROVIDER.
+anthropic>=0.69.0
+openai>=1.40.0
+google-genai>=0.3.0

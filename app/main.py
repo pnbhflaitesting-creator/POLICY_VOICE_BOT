@@ -17,9 +17,20 @@ STATIC_DIR = Path(__file__).resolve().parent / "static"
 def _startup() -> None:
     database.init_db()
     docs = policy.load_policies()
+    print(f"[policy-bot] provider={config.PROVIDER} model={config.MODEL}")
     print(f"[policy-bot] loaded {len(docs)} policy document(s) from {config.POLICY_DIR}")
-    if not config.ANTHROPIC_API_KEY:
-        print("[policy-bot] WARNING: ANTHROPIC_API_KEY is not set — answering will fail.")
+    if not config.active_key():
+        print(f"[policy-bot] WARNING: no API key for provider '{config.PROVIDER}' "
+              "— answering will fail.")
+
+
+@app.get("/api/config")
+def config_info():
+    return {
+        "provider": config.PROVIDER,
+        "model": config.MODEL,
+        "key_configured": bool(config.active_key()),
+    }
 
 
 class AskRequest(BaseModel):

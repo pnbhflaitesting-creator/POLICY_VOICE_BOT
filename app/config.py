@@ -8,11 +8,34 @@ load_dotenv()
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
-ANTHROPIC_API_KEY = os.getenv("ANTHROPIC_API_KEY", "")
+# Which LLM provider to use: "anthropic", "openai", or "gemini".
+PROVIDER = os.getenv("POLICY_BOT_PROVIDER", "anthropic").lower()
 
-# Default to the latest, most capable Claude model. It is multimodal, so it can
-# read policy text, photos, graphs, and PDFs directly.
-MODEL = os.getenv("POLICY_BOT_MODEL", "claude-opus-5")
+# Sensible multimodal default model per provider (all read text + images + PDFs).
+_DEFAULT_MODELS = {
+    "anthropic": "claude-opus-5",
+    "openai": "gpt-4o",
+    "gemini": "gemini-2.5-flash",
+}
+
+# Explicit override wins; otherwise use the provider's default model.
+MODEL = os.getenv("POLICY_BOT_MODEL") or _DEFAULT_MODELS.get(PROVIDER, "")
+
+# API keys (only the one for the active provider is required).
+_KEYS = {
+    "anthropic": os.getenv("ANTHROPIC_API_KEY", ""),
+    "openai": os.getenv("OPENAI_API_KEY", ""),
+    "gemini": os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY") or "",
+}
+
+
+def provider_key(provider: str) -> str:
+    return _KEYS.get(provider.lower(), "")
+
+
+def active_key() -> str:
+    return provider_key(PROVIDER)
+
 
 # Folder that policy files are loaded from (text, markdown, images, PDFs).
 POLICY_DIR = BASE_DIR / os.getenv("POLICY_DIR", "policies")

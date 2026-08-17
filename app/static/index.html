@@ -80,7 +80,7 @@
 <body>
 <header>
   <h1>🎙️ Policy Voice Bot</h1>
-  <span class="badge">ask about your policy — by voice or text</span>
+  <span class="badge" id="providerBadge">ask about your policy — by voice or text</span>
 </header>
 
 <div class="wrap">
@@ -274,8 +274,18 @@ async function loadHistory() {
   const rows = await r.json();
   rows.forEach(row => addTurn(row.question, row.answer));
 }
+async function loadConfig() {
+  try {
+    const r = await fetch("/api/config");
+    const c = await r.json();
+    const badge = document.getElementById("providerBadge");
+    badge.textContent = `${c.provider} · ${c.model}` + (c.key_configured ? "" : " · ⚠️ no API key");
+  } catch (_) {}
+}
+
 loadHistory();
 loadDocs();
+loadConfig();
 </script>
 </body>
 </html>

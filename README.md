@@ -3,10 +3,13 @@
 A voice-driven assistant that answers questions **based only on the policy documents you give it**,
 and **stores every user query** in a per-session history.
 
-The policy can be **anything Claude can read** — plain text, markdown, PDFs, and
+The policy can be **anything the model can read** — plain text, markdown, PDFs, and
 images such as **photos, charts, and graphs**. There is no separate OCR or
-parsing step: the bot sends the documents to a multimodal Claude model, which
-reads text and figures directly.
+parsing step: the bot sends the documents to a multimodal model, which reads
+text and figures directly.
+
+**Bring your own LLM:** the bot works with **Claude (Anthropic)**, **OpenAI**, or
+**Gemini** — pick whichever you have a key for by setting `POLICY_BOT_PROVIDER`.
 
 ## Features
 
@@ -32,9 +35,29 @@ FastAPI  ──►  agent.py  ──►  Claude (multimodal)   ← reads policy 
 ```
 
 - **Backend:** Python + FastAPI (`app/`)
-- **Model:** Claude (`claude-opus-5` by default — multimodal, reads figures/graphs)
+- **Model:** pluggable — Claude / OpenAI / Gemini via a thin adapter (`app/providers/`)
 - **Voice:** the browser's built-in Web Speech API (no extra API keys)
 - **Storage:** SQLite (`policy_bot.db`)
+
+### Choosing a provider
+
+Set two values in `.env`:
+
+```bash
+POLICY_BOT_PROVIDER=gemini      # anthropic | openai | gemini
+GEMINI_API_KEY=...              # the key for the provider you chose
+```
+
+| Provider | Env var | Default model | Get a key |
+| -------- | ------- | ------------- | --------- |
+| `anthropic` | `ANTHROPIC_API_KEY` | `claude-opus-5` | <https://console.anthropic.com/> |
+| `openai` | `OPENAI_API_KEY` | `gpt-4o` | <https://platform.openai.com/api-keys> |
+| `gemini` | `GEMINI_API_KEY` (or `GOOGLE_API_KEY`) | `gemini-2.5-flash` | <https://aistudio.google.com/apikey> |
+
+Override the model with `POLICY_BOT_MODEL` if you want a different one (e.g.
+`gpt-4o-mini`, `gemini-2.0-flash`, `claude-sonnet-5`). All three defaults are
+multimodal and read text, images, and PDFs. The active provider/model is shown
+in the app header and at `GET /api/config`.
 
 ## Quick start
 
